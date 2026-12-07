@@ -1,0 +1,48 @@
+# The same four questions, asked three ways, against a model whose answers need Open WebUI's tools and knowledge.
+# Set up the model first: python e2e/fixtures.py (see the README). Then:
+#   export OWUI_API_KEY=sk-...  OWUI_URL=http://localhost:8080  PROXY_URL=http://localhost:8000
+#   npx promptfoo@latest eval -c examples/promptfoo/promptfooconfig.yaml && npx promptfoo@latest view
+description: Open WebUI tools and knowledge over the API — proxy, pipe, and plain /api/chat/completions
+prompts:
+  - '{{question}}'
+providers:
+  - id: openai:chat:parity-test
+    label: proxy (owui-ui-parity-api)
+    config:
+      apiBaseUrl: '{{ env.PROXY_URL }}/v1'
+      apiKeyEnvar: OWUI_API_KEY
+      showThinking: false
+      passthrough:
+        features: {memory: false}
+        folder_path: promptfoo
+        background_tasks: {}
+  - id: openai:chat:ui_parity.parity-test
+    label: pipe (ui_parity function)
+    config:
+      apiBaseUrl: '{{ env.OWUI_URL }}/api'
+      apiKeyEnvar: OWUI_API_KEY
+      showThinking: false
+      passthrough:
+        features: {memory: false}
+        folder_path: promptfoo
+        run_background_tasks: {}
+  - id: openai:chat:parity-test
+    label: plain Open WebUI /api/chat/completions (for comparison)
+    config:
+      apiBaseUrl: '{{ env.OWUI_URL }}/api'
+      apiKeyEnvar: OWUI_API_KEY
+      showThinking: false
+tests:
+  - description: knowledge base (built-in knowledge tools)
+    vars: {expected: Hibou-Ambre, question: Quel est le nom de code du prototype du projet Zéphyrine ?}
+  - description: tool created by the admin (secret_lookup)
+    vars: {expected: ORCHID-7731, question: Quel est le code secret du mot « orchid » ? Utilise l'outil prévu pour ça.}
+  - description: tool created by a plain user (user_lookup)
+    vars: {expected: TULIP-4402, question: Quel est le code utilisateur du mot « tulip » ? Utilise l'outil prévu pour ça.}
+  - description: built-in notes tools
+    vars: {expected: KESTREL-58, question: Quel est le code du coffre-fort de l'atelier ? Cherche dans mes notes.}
+defaultTest:
+  assert:
+    - {type: icontains, value: '{{expected}}', metric: right answer}
+evaluateOptions:
+  maxConcurrency: 4
