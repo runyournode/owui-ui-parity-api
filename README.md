@@ -99,8 +99,16 @@ request runs as its caller, with that caller's access rights.
 **Install.** An admin installs `pipe/ui_parity_pipe.py` as a Function with the id `ui_parity`, then turns it on.
 To install it, use Admin Panel > Functions > Import, or click `+` and paste the file.
 
-**Models.** Each workspace model then also appears as `ui_parity.<model id>`. The `MODEL_IDS` valve can choose other
-models. Users still need access to the underlying model.
+**Models.** Each workspace model then also appears as `ui_parity.<model id>`, at the next refresh of the model list.
+The `MODEL_IDS` valve can choose other models instead.
+
+**Register the models.** Then register each `ui_parity.<model id>` (Admin Panel > Settings > Models, or
+`python e2e/install_pipe.py <url> <admin email> <password>`, which installs the pipe and does it):
+- **give it the target model's access.** Open WebUI lets users other than admins use only registered models. The turn
+  still checks the user's access to the target model.
+- **turn the `file_context` capability off.** Otherwise Open WebUI pastes the text of attached files into the message
+  before the pipe sees it, and the turn saves that text as the user's message. With it off, the files reach the turn
+  as attachments, as in the chat UI.
 
 **Send a request:**
 
@@ -117,6 +125,9 @@ them under other names:
 |--------------------|------------------------|
 | `chat_id`          | `run_chat_id`          |
 | `background_tasks` | `run_background_tasks` |
+
+`tool_ids`, `files`, `features`, `variables`, `folder_id` and `filter_ids` keep their names: the pipe reads them from
+the request metadata, where Open WebUI moves them.
 
 ## Request fields
 
@@ -200,6 +211,10 @@ questions that need Open WebUI's tools or knowledge, through three routes:
 | the proxy                        | 4/4                         |
 | the pipe                         | 4/4                         |
 | the plain `/api/chat/completions` | 0/4                        |
+
+**Knowledge, filters and settings.** `e2e/kb_fixtures.py`, `e2e/settings_fixtures.py` and `e2e/kb_matrix.py`
+check what the three implementations do with several knowledge bases, attached knowledge, files and folders, access
+rights, filters, memory and user settings. See [docs/behaviour.md](docs/behaviour.md).
 
 **By hand.** `examples/curl.sh` sends a few requests you can try yourself.
 
