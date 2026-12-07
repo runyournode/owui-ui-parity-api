@@ -1,0 +1,9 @@
+.venv
+.git
+.claude-work
+.promptfoo
+**/__pycache__
+tests
+e2e
+examples
+pipe
