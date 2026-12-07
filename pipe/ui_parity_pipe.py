@@ -892,17 +892,26 @@ class Pipe:
         self.type = 'manifold'
         self.valves = self.Valves()
 
-    def pipes(self) -> list[dict]:
+    async def pipes(self) -> list[dict]:
+        """The models offered: workspace models (read from the database, so a new one shows at the next refresh of
+        the model list), or those named in MODEL_IDS."""
         from open_webui.main import app
+        from open_webui.models.models import Models
 
         wanted = [m.strip() for m in self.valves.MODEL_IDS.split(',') if m.strip()]
-        models = getattr(app.state, 'MODELS', None) or {}
+        names = {m.id: m.name for m in await Models.get_all_models() if m.is_active}
+        if wanted:
+            loaded = getattr(app.state, 'MODELS', None) or {}
+            names = {m: names.get(m) or (loaded.get(m) or {}).get('name') or m for m in wanted}
+        else:
+            workspace = {m.id for m in await Models.get_all_models() if m.base_model_id and m.is_active}
+            names = {m: name for m, name in names.items() if m in workspace}
+        prefix = f'{self.id}.' if getattr(self, 'id', None) else 'ui_parity.'
+        # Not our own models, which would run a pipe inside a pipe.
         return [
-            {'id': model_id, 'name': f'{self.valves.NAME_PREFIX}{model.get("name") or model_id}'}
-            for model_id, model in models.items()
-            # Not our own models (nor another pipe's), which would run a pipe inside a pipe.
-            if not model.get('pipe')
-            and (model_id in wanted if wanted else bool((model.get('info') or {}).get('base_model_id')))
+            {'id': m, 'name': f'{self.valves.NAME_PREFIX}{name}'}
+            for m, name in names.items()
+            if not m.startswith(prefix)
         ]
 
     async def pipe(self, body: dict, __user__: dict, __request__: Request, __metadata__: dict | None = None):
@@ -915,8 +924,9 @@ class Pipe:
             form_data['chat_id'] = form_data.pop('run_chat_id')
         if isinstance(form_data.get('run_background_tasks'), dict):
             form_data['background_tasks'] = form_data.pop('run_background_tasks')
-        for key in ('folder_id', 'filter_ids'):
-            if metadata.get(key) and key not in form_data:
+        # Open WebUI keeps these in the metadata, and takes most of them out of the body, before calling a pipe.
+        for key in ('folder_id', 'filter_ids', 'tool_ids', 'files', 'features', 'variables'):
+            if metadata.get(key) is not None and key not in form_data:
                 form_data[key] = metadata[key]
         # Tools offered to this pipe's own model are not for the target model.
         form_data.pop('tools', None)
