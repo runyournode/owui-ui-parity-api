@@ -145,7 +145,7 @@ the request metadata, where Open WebUI moves them.
 |----------------------------|---------------------------------------------------------------------------------------------------------------------|
 | `chat_id`                  | Continue this chat; send only the new message. With the pipe: `run_chat_id`                                         |
 | `chat_retention`           | What happens to the chat once answered: `keep` (the default), `archive` or `delete`                                 |
-| `chat_title`               | The chat's title. Without it, Open WebUI generates one if the user's settings ask for it                            |
+| `chat_title`               | A new chat's title (a continued chat keeps its own). Without it, Open WebUI generates one if the user's settings or `background_tasks` ask for it; otherwise the chat takes the first 30 characters of its first user message |
 | `folder_id`, `folder_path` | The folder to save the chat in. `folder_path` (for example `"api/reports"`) creates any missing folders             |
 | `include_output`           | Adds `output` to the response: the turn's reasoning, tool calls, tool results and messages, as Responses API items. When streaming, they arrive as `output_item` events |
 | `tool_ids`, `features`, `filter_ids`, `files`, `params`, `variables` | Work as in the UI, and replace the model's defaults                       |

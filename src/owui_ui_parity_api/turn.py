@@ -24,6 +24,7 @@ from .request import (
     apply_model_defaults,
     background_tasks,
     build_chat_messages,
+    chat_title,
     folder_path_names,
     last_descendant_id,
     prompt_variables,
@@ -218,7 +219,7 @@ class TurnRunner:
         return parent_id
 
     # Chat
-    async def prepare_chat(self, auth, user, form_data, model_id, retention, earlier_turns) -> ChatTarget:
+    async def prepare_chat(self, auth, user, form_data, model_id, retention, earlier_turns, title=None) -> ChatTarget:
         """The chat the turn runs in: a saved chat to continue, or a new one (in a folder if asked)."""
         chat_id = form_data.get('chat_id') or None
         if chat_id:
@@ -256,7 +257,7 @@ class TurnRunner:
         chat = await self.owui.new_chat(
             auth,
             {
-                'title': form_data.get('chat_title') or 'New Chat',
+                'title': title or 'New Chat',
                 'models': [model_id],
                 'params': {},
                 'history': {
@@ -284,10 +285,15 @@ class TurnRunner:
         form_data = apply_memory_preference(form_data, ui, config)
         system_messages, history = build_chat_messages(form_data.get('messages'), model_id, user)
         *earlier_turns, user_message = history
+        new_chat = not form_data.get('chat_id')
+        tasks = background_tasks(form_data, ui, new_chat, retention)
+        title = chat_title(form_data, tasks, new_chat)
+        if title:
+            tasks.pop('title_generation', None)
 
         chat_lock = self.locks.hold('chat', form_data.get('chat_id')) if form_data.get('chat_id') else None
         async with chat_lock or _nothing():
-            target = await self.prepare_chat(auth, user, form_data, model_id, retention, earlier_turns)
+            target = await self.prepare_chat(auth, user, form_data, model_id, retention, earlier_turns, title)
             form_data, system_messages = apply_chat_settings(form_data, system_messages, target.params, ui)
 
             user_message['parentId'] = target.parent_id
@@ -311,7 +317,7 @@ class TurnRunner:
                     'session_id': f'proxy:{uuid4().hex}',
                     'folder_id': target.folder_id,
                     'variables': prompt_variables(user, ui, language, timezone, form_data.get('variables')),
-                    'background_tasks': background_tasks(form_data, ui, target.new, retention),
+                    'background_tasks': tasks,
                     **({'chat_id': target.chat_id} if target.chat_id else {}),
                 }
             )
@@ -327,8 +333,8 @@ class TurnRunner:
             raise ApiError(
                 409, 'A reply is still running in this chat: the message was queued.', chat_id=result['chat_id']
             )
-        if form_data.get('chat_title') and not target.created_chat_id:
-            await self.owui.set_chat_title(auth, result['chat_id'], str(form_data['chat_title']))
+        if title and not target.created_chat_id:
+            await self.owui.set_chat_title(auth, result['chat_id'], title)
 
         run_ids = result.get('run_ids') or []
         turn = Turn(

@@ -12,6 +12,9 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 CHAT_RETENTION_MODES = ('keep', 'archive', 'delete')
 
+# A new chat no title task names is titled with this many characters of its first user message.
+CHAT_TITLE_CHARS = 30
+
 # Fields this service sets itself; a client value would change how the turn is saved or run.
 RESERVED_FIELDS = (
     'messages',
@@ -266,6 +269,25 @@ def background_tasks(form_data: dict, ui: dict, new_chat: bool, retention: str) 
         # Any title task, even a disabled one that titles the chat after its first message, would replace it.
         tasks.pop('title_generation', None)
     return tasks
+
+
+def chat_title(form_data: dict, tasks: dict, new_chat: bool) -> str | None:
+    """The title this service gives a new chat; None leaves it to Open WebUI. A continued chat keeps its title.
+
+    The client's `chat_title`, else, when no title task runs, the first CHAT_TITLE_CHARS characters of the first
+    user message: a short, deterministic title (Open WebUI would otherwise title the chat with the whole message).
+    Whoever titles the chat, the caller drops `title_generation` from the tasks, as it would replace the title."""
+    if not new_chat:
+        return None
+    if form_data.get('chat_title'):
+        return str(form_data['chat_title'])
+    if tasks.get('title_generation'):
+        return None
+    for message in form_data.get('messages') or []:
+        if isinstance(message, dict) and message.get('role') == 'user':
+            text = ' '.join(_content_text_and_images(message.get('content'))[0].split())
+            return text[:CHAT_TITLE_CHARS] or None
+    return None
 
 
 def folder_path_names(path) -> list[str]:

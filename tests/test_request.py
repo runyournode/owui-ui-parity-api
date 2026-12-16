@@ -8,6 +8,7 @@ from owui_ui_parity_api.request import (
     apply_model_defaults,
     background_tasks,
     build_chat_messages,
+    chat_title,
     folder_path_names,
     last_descendant_id,
     validate_request,
@@ -120,6 +121,27 @@ def test_background_tasks():
     assert background_tasks({}, {'autoFollowUps': False}, False, 'keep') == {'follow_up_generation': False}
     assert background_tasks({}, {}, True, 'delete') == {}
     assert 'title_generation' not in background_tasks({'chat_title': 'T'}, {}, True, 'keep')
+
+
+def test_chat_title():
+    user = [{'role': 'system', 'content': 'S'}, {'role': 'user', 'content': '  Par quelle\nméthode   sont obtenues les caractéristiques ?'}]
+    # No title task: the first 30 characters of the first user message, spaces collapsed.
+    assert chat_title({'messages': user}, {}, True) == 'Par quelle méthode sont obtenu'
+    assert chat_title({'messages': user}, {'title_generation': False}, True) == 'Par quelle méthode sont obtenu'
+    # A title task titles it.
+    assert chat_title({'messages': user}, {'title_generation': True}, True) is None
+    # The client's title wins, over the task too.
+    assert chat_title({'chat_title': 'T', 'messages': user}, {'title_generation': True}, True) == 'T'
+    # A continued chat keeps its title.
+    assert chat_title({'chat_title': 'T', 'messages': user}, {}, False) is None
+    assert chat_title({'messages': user}, {}, False) is None
+    # Only the first user message counts, and an image carries no text.
+    image_first = [
+        {'role': 'user', 'content': [{'type': 'image_url', 'image_url': {'url': 'data:image/png;base64,AAA'}}]},
+        {'role': 'user', 'content': 'Second'},
+    ]
+    assert chat_title({'messages': image_first}, {}, True) is None
+    assert chat_title({'messages': [{'role': 'user', 'content': '   '}]}, {}, True) is None
 
 
 def test_folder_path_names():

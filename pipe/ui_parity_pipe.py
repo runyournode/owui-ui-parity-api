@@ -57,6 +57,9 @@ STREAM_KEEPALIVE_INTERVAL = 15
 FOLDER_LOCK_TIMEOUT = 10
 _locks: dict[tuple, asyncio.Lock] = {}
 
+# A new chat no title task names is titled with this many characters of its first user message.
+CHAT_TITLE_CHARS = 30
+
 # Fields this route sets itself; a client value would change how the turn is saved or run.
 RESERVED_FIELDS = (
     'messages',
@@ -429,7 +432,9 @@ class _ChatTarget:
         return self.chat_id is None or self.created_chat_id is not None
 
 
-async def _prepare_chat(request: Request, form_data: dict, user, model_id: str, retention: str, earlier_turns: list):
+async def _prepare_chat(
+    request: Request, form_data: dict, user, model_id: str, retention: str, earlier_turns: list, title: str | None = None
+):
     """The chat the turn runs in: a saved chat to continue, or a new one (in a folder if asked)."""
     chat_id = form_data.get('chat_id') or None
     if chat_id:
@@ -469,7 +474,7 @@ async def _prepare_chat(request: Request, form_data: dict, user, model_id: str, 
             folder_id=folder_id,
             chat={
                 'id': chat_id,
-                'title': form_data.get('chat_title') or 'New Chat',
+                'title': title or 'New Chat',
                 'models': [model_id],
                 'params': {},
                 'history': {
@@ -783,6 +788,25 @@ def background_tasks(form_data: dict, user, new_chat: bool, retention: str) -> d
     return tasks
 
 
+def chat_title(form_data: dict, tasks: dict, new_chat: bool) -> str | None:
+    """The title this route gives a new chat; None leaves it to Open WebUI. A continued chat keeps its title.
+
+    The client's `chat_title`, else, when no title task runs, the first CHAT_TITLE_CHARS characters of the first
+    user message: a short, deterministic title (Open WebUI would otherwise title the chat with the whole message).
+    Whoever titles the chat, the caller drops `title_generation` from the tasks, as it would replace the title."""
+    if not new_chat:
+        return None
+    if form_data.get('chat_title'):
+        return str(form_data['chat_title'])
+    if tasks.get('title_generation'):
+        return None
+    for message in form_data.get('messages') or []:
+        if isinstance(message, dict) and message.get('role') == 'user':
+            text = ' '.join(_content_text_and_images(message.get('content'))[0].split())
+            return text[:CHAT_TITLE_CHARS] or None
+    return None
+
+
 def _validate_request(form_data: dict) -> tuple[str, str]:
     model_id = form_data.get('model')
     if not model_id or not isinstance(model_id, str):
@@ -818,11 +842,16 @@ async def run_turn(request: Request, form_data: dict, user):
     form_data = await apply_memory_preference(form_data, user)
     system_messages, history = build_chat_messages(form_data.get('messages'), model_id, user)
     *earlier_turns, user_message = history
+    new_chat = not form_data.get('chat_id')
+    tasks = background_tasks(form_data, user, new_chat, retention)
+    title = chat_title(form_data, tasks, new_chat)
+    if title:
+        tasks.pop('title_generation', None)
     # Held from the "is a reply still running?" check until the run is registered, so two requests continuing the
     # same chat at once can't both start a reply.
     chat_lock = _lock(request, 'chat', form_data['chat_id']) if form_data.get('chat_id') else _NoLock()
     async with chat_lock:
-        target = await _prepare_chat(request, form_data, user, model_id, retention, earlier_turns)
+        target = await _prepare_chat(request, form_data, user, model_id, retention, earlier_turns, title)
         chat_id, created_chat_id, parent_id = target.chat_id, target.created_chat_id, target.parent_id
         form_data, system_messages = apply_chat_settings(form_data, system_messages, target.params, user)
 
@@ -845,7 +874,7 @@ async def run_turn(request: Request, form_data: dict, user):
                 'session_id': f'pipe:{uuid4().hex}',
                 'folder_id': target.folder_id,
                 'variables': prompt_variables(request, user, form_data.get('variables')),
-                'background_tasks': background_tasks(form_data, user, target.new, retention),
+                'background_tasks': tasks,
                 **({'chat_id': chat_id} if chat_id else {}),
             }
         )
@@ -860,8 +889,8 @@ async def run_turn(request: Request, form_data: dict, user):
         raise HTTPException(status.HTTP_409_CONFLICT, 'A reply is still running in this chat: the message was queued.')
     if not isinstance(result, dict) or not result.get('chat_id'):
         raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, 'The chat run did not start.')
-    if form_data.get('chat_title') and not created_chat_id:
-        await Chats.update_chat_title_by_id(result['chat_id'], str(form_data['chat_title']))
+    if title and not created_chat_id:
+        await Chats.update_chat_title_by_id(result['chat_id'], title)
 
     run_ids = result.get('run_ids') or []
     run = _Run(

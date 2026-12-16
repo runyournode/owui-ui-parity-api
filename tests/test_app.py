@@ -16,6 +16,7 @@ MODEL = {'id': 'helper', 'name': 'Helper', 'info': {'base_model_id': 'base', 'me
 class FakeOpenWebUI:
     def __init__(self):
         self.payloads, self.calls, self.chats = [], [], {}
+        self.titles = []  # The titles set_chat_title sent.
         self.permissions = {'chat': {'delete': True}}
         self.reply_output = [
             {
@@ -72,6 +73,8 @@ class FakeOpenWebUI:
             self.chats.pop('c1')
             return httpx.Response(200, json=True)
         if path in ('/api/v1/chats/c1', '/api/v1/chats/c1/archive'):
+            if path == '/api/v1/chats/c1' and method == 'POST':
+                self.titles.append(json.loads(request.content)['chat']['title'])
             return httpx.Response(200, json={'id': 'c1'})
         return httpx.Response(404, json={'detail': f'not faked: {method} {path}'})
 
@@ -132,6 +135,46 @@ def test_stream(client):
 def test_delete_chat_after(client, owui):
     assert ask(client, chat_retention='delete').status_code == 200
     assert 'c1' not in owui.chats
+
+
+QUESTION = 'Par quelle méthode sont obtenues les caractéristiques mécaniques de l’alu pur ?'
+
+
+def test_untitled_chat_without_title_task_takes_the_question_start(client, owui):
+    r = client.post(
+        '/v1/chat/completions',
+        json={'model': 'helper', 'messages': [{'role': 'user', 'content': QUESTION}], 'background_tasks': {}},
+        headers=KEY,
+    )
+    assert r.status_code == 200, r.text
+    assert owui.titles == [QUESTION[:30]]
+    assert owui.payloads[0]['background_tasks'] == {}
+
+
+def test_a_disabled_title_task_does_not_retitle_the_chat(client, owui):
+    # Open WebUI would title the chat with the whole message.
+    assert ask(client, background_tasks={'title_generation': False, 'tags_generation': True}).status_code == 200
+    assert owui.titles == ['Code for orchid?']
+    assert owui.payloads[0]['background_tasks'] == {'tags_generation': True}
+
+
+def test_a_title_task_titles_the_chat(client, owui):
+    assert ask(client).status_code == 200  # The user's settings ask for a title.
+    assert owui.titles == []
+    assert owui.payloads[0]['background_tasks']['title_generation'] is True
+
+
+def test_chat_title_replaces_the_title_task(client, owui):
+    assert ask(client, chat_title='Smoke').status_code == 200
+    assert owui.titles == ['Smoke']
+    assert 'title_generation' not in owui.payloads[0]['background_tasks']
+
+
+def test_a_continued_chat_keeps_its_title(client, owui):
+    assert ask(client, background_tasks={}).status_code == 200
+    owui.titles.clear()
+    assert ask(client, chat_id='c1', background_tasks={}, chat_title='Other').status_code == 200
+    assert owui.titles == []
 
 
 def test_delete_needs_permission(client, owui):
