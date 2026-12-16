@@ -124,7 +124,10 @@ def test_background_tasks():
 
 
 def test_chat_title():
-    user = [{'role': 'system', 'content': 'S'}, {'role': 'user', 'content': '  Par quelle\nméthode   sont obtenues les caractéristiques ?'}]
+    user = [
+        {'role': 'system', 'content': 'S'},
+        {'role': 'user', 'content': '  Par quelle\nméthode   sont obtenues les caractéristiques ?'},
+    ]
     # No title task: the first 30 characters of the first user message, spaces collapsed.
     assert chat_title({'messages': user}, {}, True) == 'Par quelle méthode sont obtenu'
     assert chat_title({'messages': user}, {'title_generation': False}, True) == 'Par quelle méthode sont obtenu'

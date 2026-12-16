@@ -433,7 +433,13 @@ class _ChatTarget:
 
 
 async def _prepare_chat(
-    request: Request, form_data: dict, user, model_id: str, retention: str, earlier_turns: list, title: str | None = None
+    request: Request,
+    form_data: dict,
+    user,
+    model_id: str,
+    retention: str,
+    earlier_turns: list,
+    title: str | None = None,
 ):
     """The chat the turn runs in: a saved chat to continue, or a new one (in a folder if asked)."""
     chat_id = form_data.get('chat_id') or None
