@@ -86,7 +86,7 @@ request runs as its caller, with that caller's access rights.
 | Variable              | Default                 | Meaning                                                                                       |
 |-----------------------|-------------------------|-----------------------------------------------------------------------------------------------|
 | `OWUI_URL`            | `http://localhost:8080` | Open WebUI's address                                                                          |
-| `OWUI_API_KEY_HEADER` | `authorization`         | The header Open WebUI reads keys from, if it sets `CUSTOM_API_KEY_HEADER`                     |
+| `OWUI_API_KEY_HEADER` | `authorization`         | How the proxy forwards your key to Open WebUI. The default sends `Authorization: Bearer <key>`, what a standard Open WebUI reads. Change it only if the Open WebUI admin set `CUSTOM_API_KEY_HEADER`: the proxy then sends the raw key (no `Bearer`) under that header name |
 | `HOST`, `PORT`        | `0.0.0.0`, `8000`       | Where the proxy listens                                                                       |
 | `MAX_CONCURRENT_RUNS` | `32`                    | How many turns one proxy process follows at once; beyond that, requests get 429               |
 | `RUN_TIMEOUT`         | `900`                   | Seconds a non-streamed request waits for its turn; after that the turn is stopped (504)       |
@@ -164,6 +164,61 @@ in Open WebUI, and the reply can be read in the chat later.
 | 429    | The proxy is busy                                                                                            |
 | 502    | The turn ended in an error                                                                                   |
 | 401, 403, 404 | Open WebUI's own errors, passed through unchanged                                                     |
+
+## Examples
+
+**Valid requests.** All go to `POST http://localhost:8000/v1/chat/completions` with
+`Authorization: Bearer $OWUI_API_KEY` and `Content-Type: application/json`. The pipe takes the same bodies at
+`POST <owui>/api/chat/completions`, with the [renamed fields](#pipe).
+
+One question — the model's tools, knowledge bases and filters run before the answer comes back:
+
+```json
+{"model": "my-rag-model", "messages": [{"role": "user", "content": "What does our travel policy say about trains?"}]}
+```
+
+Continue a chat — send only the new message, it is saved in the chat:
+
+```json
+{"model": "my-rag-model", "chat_id": "01jd...", "messages": [{"role": "user", "content": "And for planes?"}]}
+```
+
+Stream with usage and the turn's tool calls, saved under a folder, archived once answered:
+
+```json
+{"model": "my-rag-model", "messages": [{"role": "user", "content": "Compare the two policies."}],
+ "stream": true, "stream_options": {"include_usage": true}, "include_output": true,
+ "folder_path": "api/reports", "chat_retention": "archive"}
+```
+
+Nothing kept — the chat is deleted once answered:
+
+```json
+{"model": "my-rag-model", "messages": [{"role": "user", "content": "Say hello."}], "chat_retention": "delete"}
+```
+
+Titles — without `chat_title`, the chat takes the first 30 characters of the question, unless a title task runs.
+`background_tasks` follows the user's settings by default; `{}` asks for no title, no tags and no follow-ups, and
+`{"title_generation": true}` asks Open WebUI to title the chat:
+
+```json
+{"model": "my-rag-model", "messages": ["..."], "background_tasks": {}}
+{"model": "my-rag-model", "messages": ["..."], "background_tasks": {"title_generation": true}}
+```
+
+**Invalid requests.** These are refused with a 400 and the message shown; no turn runs:
+
+| Sent | Refusal |
+|------|---------|
+| no `"model"` | `model is required.` |
+| `"tools": [...]` or `"tool_choice": ...` | `Client-side tools are not supported here: pass tool_ids to use Open WebUI tools.` |
+| an assistant message with `tool_calls` | `Client-side tool calls are not supported here: Open WebUI runs the model tools itself.` |
+| `"messages": []`, or missing | `messages must be a non-empty list.` |
+| the last message is not a user message | `The last message must be a user message.` |
+| an image in a non-user message | `Only user messages can carry images.` |
+| `"chat_retention": "keepforever"` | `chat_retention must be one of: keep, archive, delete.` |
+| `"folder_path": "a//b"` or an empty name | `folder_path must be folder names separated by "/".` |
+| a body that is not JSON | `The body must be JSON.` |
 
 ## Limitations
 
